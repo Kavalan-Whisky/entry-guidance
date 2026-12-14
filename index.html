@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>再入導引模擬 Entry Guidance — Apollo 式升力向量調變與跳躍再入</title>
+<style>
+:root{--bg:#0d0a14;--panel:#1c1428;--panel2:#140e20;--ink:#f3ecff;--mut:#b7a8d8;--acc:#ffb35c;--acc2:#5fd0ff;--ok:#57e6a3;--bad:#ff7a7a;--line:#3a2c5e}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(1100px 600px at 15% -10%,#3a1c4e 0,var(--bg) 55%);color:var(--ink);font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;line-height:1.55}
+header{padding:26px 18px 8px;max-width:1180px;margin:auto}
+h1{margin:0;font-size:clamp(24px,4.5vw,38px)}
+h1 .en{color:var(--acc);font-size:.55em;display:block;letter-spacing:.14em;text-transform:uppercase}
+.sub{color:var(--mut);max-width:860px}
+main{max-width:1180px;margin:auto;padding:12px 18px 30px;display:grid;grid-template-columns:340px 1fr;gap:16px}
+@media(max-width:860px){main{grid-template-columns:1fr}}
+.card{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.card h2{margin:0 0 10px;font-size:17px;color:var(--acc)}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 2px}
+label b{color:var(--ink);float:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc)}
+select,button{background:#2a1c4a;color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:8px 11px;font-size:14px;cursor:pointer}
+button:hover{border-color:var(--acc)}button.primary{background:#6e3d0e;border-color:var(--acc)}
+.btnrow{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+canvas{width:100%;height:auto;background:#0a0616;border:1px solid var(--line);border-radius:10px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-top:12px}
+.stat{background:#170f2c;border:1px solid var(--line);border-radius:10px;padding:10px}
+.stat .k{font-size:12px;color:var(--mut)}.stat .v{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums}
+.stat .u{font-size:12px;color:var(--mut)}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right}td:first-child,th:first-child{text-align:left}
+th{color:var(--mut);font-weight:600}
+.note{font-size:13px;color:var(--mut)}code{color:var(--acc2);font-family:ui-monospace,Menlo,monospace;font-size:.92em}
+.eq{background:#170f2c;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-family:ui-monospace,Menlo,monospace;font-size:13px;overflow-x:auto;white-space:pre}
+footer{max-width:1180px;margin:auto;padding:0 18px 34px;color:var(--mut);font-size:13px}
+.pill{display:inline-block;padding:1px 9px;border-radius:99px;border:1px solid var(--line);font-size:12px}
+.pill.ok{color:var(--ok);border-color:var(--ok)}.pill.bad{color:var(--bad);border-color:var(--bad)}
+.chk{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink);margin:10px 0}
+.chk input{width:18px;height:18px;accent-color:var(--acc)}
+</style>
+</head>
+<body>
+<header>
+<h1><span class="en">Entry Guidance · Lift-Vector Modulation · Skip Entry</span>再入導引模擬</h1>
+<p class="sub">Apollo 式導引：太空艙以偏心質量產生升力，靠<strong>滾轉角（bank angle）調變升力向量</strong>控制阻力剖面與航程——初始滾轉 → 定阻力（等阻力）相 → 平衡滑翔 → 終端相；滾轉正負號翻轉則修正側向（crossrange）誤差。本頁另以機上預測器（predictor）定期修正導引偏置，屬現代化教學模型。淺再入角＋高升阻比可產生<strong>跳躍再入（skip entry）</strong>。</p>
+</header>
+<main>
+<section class="card" aria-label="參數控制">
+<h2>再入初始條件與載具</h2>
+<label>再入速度（122 km 處） <b id="v-v0"></b></label>
+<input type="range" id="in-v0" min="7.5" max="11.2" step="0.1" value="7.8">
+<label>再入飛行路徑角 γ₀ <b id="v-gamma"></b></label>
+<input type="range" id="in-gamma" min="-8" max="-0.8" step="0.1" value="-2">
+<label>升阻比 L/D <b id="v-ld"></b></label>
+<input type="range" id="in-ld" min="0" max="0.8" step="0.02" value="0.3">
+<label>彈道係數 β = m/(C<sub>D</sub>A) <b id="v-beta"></b></label>
+<input type="range" id="in-beta" min="150" max="600" step="10" value="350">
+<label>目標航程 target range <b id="v-target"></b></label>
+<input type="range" id="in-target" min="1200" max="5000" step="50" value="2600">
+<label class="chk"><input type="checkbox" id="in-guided" checked> 啟用導引（取消 = 全程升力向上無導引）</label>
+<div class="btnrow" id="presets">
+<button data-preset="leo">低軌返回 LEO</button>
+<button data-preset="lunar">月球返回 Apollo</button>
+<button data-preset="skip">跳躍再入 skip</button>
+<button data-preset="steep">陡再入</button>
+</div>
+<h2 style="margin-top:18px">落點散布 Monte Carlo</h2>
+<label>模擬次數 runs <b id="v-mcn"></b></label>
+<input type="range" id="in-mcn" min="10" max="120" step="10" value="40">
+<label>γ₀ 散布 σ <b id="v-mcsig"></b></label>
+<input type="range" id="in-mcsig" min="0" max="0.5" step="0.05" value="0.15">
+<div class="btnrow"><button class="primary" id="btn-mc">執行 Monte Carlo</button></div>
+<p class="note" id="mc-note">散布來源：γ₀、速度（σ=30 m/s）、β（σ=3%）、L/D（σ=5%）隨機擾動（種子固定，可重現）。</p>
+</section>
+
+<section>
+<div class="card">
+<h2>再入軌跡（高度 vs 航程） <span id="skip-pill" class="pill"></span></h2>
+<canvas id="cv" width="760" height="440" aria-label="再入軌跡圖"></canvas>
+<div class="stats">
+<div class="stat"><div class="k">實際航程</div><div class="v" id="st-range">–</div><div class="u">km</div></div>
+<div class="stat"><div class="k">落點誤差（沿軌）</div><div class="v" id="st-err">–</div><div class="u">km（+ 過衝）</div></div>
+<div class="stat"><div class="k">側向偏移</div><div class="v" id="st-cross">–</div><div class="u">km</div></div>
+<div class="stat"><div class="k">峰值減速度</div><div class="v" id="st-g">–</div><div class="u">g</div></div>
+<div class="stat"><div class="k">峰值熱流（示意）</div><div class="v" id="st-heat">–</div><div class="u">kW/m² Sutton–Graves</div></div>
+<div class="stat"><div class="k">飛行時間</div><div class="v" id="st-time">–</div><div class="u">s</div></div>
+</div>
+</div>
+
+<div class="card" style="margin-top:16px">
+<h2>滾轉角指令與減速度歷程</h2>
+<canvas id="cv2" width="760" height="260" aria-label="滾轉角與減速度歷程圖"></canvas>
+<p class="note">橘線：滾轉角 σ（0°=升力全向上、±180°=升力全向下、正負翻轉修正側向）；藍線：阻力減速度（g）。導引相位依序為初始滾轉 → 定阻力相（追蹤參考阻力剖面）→ 平衡滑翔 → 終端相（升力向上軟著陸姿態）。</p>
+</div>
+
+<div class="card" style="margin-top:16px">
+<h2>落點足跡 Monte Carlo 分散</h2>
+<canvas id="cv3" width="760" height="320" aria-label="落點散布圖"></canvas>
+<div id="mc-stats" class="note">尚未執行。按左側「執行 Monte Carlo」產生落點足跡（footprint）。</div>
+</div>
+
+<div class="card" style="margin-top:16px">
+<h2>模型方程（教學模型）</h2>
+<div class="eq">ṙ 狀態: 高度 h、速度 v、路徑角 γ、航程 s、側向 c、航向 ψ
+ḣ = v·sinγ
+v̇ = −D/m − g·sinγ,          D/m = q/β,  q = ½ρv²,  ρ = ρ₀·exp(−h/H)
+γ̇ = (L/m)·cosσ/v − (g/v − v/r)·cosγ,   L/m = (L/D)·(D/m)
+ψ̇ = (L/m)·sinσ/(v·cosγ)     ← 滾轉翻號修正側向
+導引律: cosσ = clamp(0.15 + 1.1·(D−D_ref)/max(D_ref,5) + bias)
+        D_ref = max(平衡滑翔阻力, 參考剖面), bias 由機上預測器更新</div>
+<p class="note">平面＋側向簡化模型：指數大氣（H=7.2 km）、無風、無地球自轉、升阻比與 β 為常數。真實 Apollo 導引以速度–阻力參考剖面與航程誤差表驅動，本頁的預測器偏置為教學簡化。熱流採 Sutton–Graves 駐點公式示意量級。</p>
+</div>
+</section>
+</main>
+<footer>
+<p><strong>免責聲明：</strong>本網站為非營利教育用途之教學模型（示意／教學模型）。大氣、氣動力與導引律皆大幅簡化，峰值 g、熱流與落點精度僅供概念理解，不可作為真實再入載具設計、任務規劃或安全評估依據。</p>
+</footer>
+
+<script>
+'use strict';
+/* ================= 核心演算法：再入動力學 + Apollo 式導引 ================= */
+var RE=6371000, MU=3.986004418e14, RHO0=1.225, HSCALE=7200, G0=9.80665;
+var ENTRY_H=122000;
+
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function clamp(x,lo,hi){return x<lo?lo:(x>hi?hi:x);}
+
+/* 導引相位判定 */
+function phaseOf(h,v,aD,t){
+  if(h<25000||v<1500) return 'terminal';
+  if(aD<1.2&&t<100) return 'initial-roll';
+  if(v>4500) return 'constant-drag';
+  return 'equilibrium-glide';
+}
+/* 參考阻力剖面（m/s^2）：平衡滑翔需求與速度剖面的最大值 */
+function referenceDrag(h,v,vEntry,LD){
+  var r=RE+h, grav=MU/(r*r);
+  var aDeq=Math.max(0,grav-v*v/r)/Math.max(LD,0.01);
+  var frac=clamp((vEntry-v)/vEntry,0,1);
+  var profile=26*Math.pow(vEntry/7800,2)*Math.pow(Math.sin(Math.PI*Math.min(1,frac*1.15)),1.5);
+  return Math.max(aDeq,profile);
+}
+/* 滾轉角指令：回傳 cosσ（大小由阻力誤差調變） */
+function bankCosCmd(h,v,t,opts,bias){
+  if(!opts.guided) return 1;
+  var rho=RHO0*Math.exp(-h/HSCALE), aD=0.5*rho*v*v/opts.beta;
+  if(h<25000||v<1500) return 1;                       // 終端相：升力向上
+  if(aD<1.2&&t<100) return clamp(0.3+bias,-1,1);      // 初始滾轉相
+  var aDref=referenceDrag(h,v,opts.vEntry,opts.LD);
+  return clamp(0.15+1.1*(aD-aDref)/Math.max(aDref,5)+bias,-1,1);
+}
+
+/* 單步 RK4（純量版，求速度）；st=[h,v,gamma,s,c,psi,sign] */
+function deriv(h,v,gamma,psi,cosS,sinS,opts,out){
+  var r=RE+h, grav=MU/(r*r), rho=RHO0*Math.exp(-h/HSCALE);
+  var q=0.5*rho*v*v, aD=q/opts.beta, aL=opts.LD*aD;
+  var cg=Math.cos(gamma), sg=Math.sin(gamma);
+  out[0]=v*sg;
+  out[1]=-aD-grav*sg;
+  out[2]=aL*cosS/Math.max(v,1)-(grav/v-v/r)*cg;
+  out[3]=v*cg*Math.cos(psi)*RE/r;
+  out[4]=v*cg*Math.sin(psi)*RE/r;
+  out[5]=aL*sinS/Math.max(v*Math.max(cg,0.2),1);
+  out[6]=aD; out[7]=q; out[8]=rho;
+  return out;
+}
+var _k1=new Float64Array(9),_k2=new Float64Array(9),_k3=new Float64Array(9),_k4=new Float64Array(9);
+function stepRK4(st,t,dt,opts,bias){
+  var cosS=bankCosCmd(st[0],st[1],t,opts,bias);
+  // 側向邏輯：預測側向偏移過大時翻轉滾轉正負號（Apollo lateral logic 簡化）
+  var predictedCross=st[4]+st[1]*Math.sin(st[5])*60;
+  if(Math.abs(predictedCross)>8000) st[6]=(predictedCross>0)?-1:1;
+  var sinS=st[6]*Math.sqrt(Math.max(0,1-cosS*cosS));
+  var h=st[0],v=st[1],g=st[2],psi=st[5];
+  deriv(h,v,g,psi,cosS,sinS,opts,_k1);
+  deriv(h+_k1[0]*dt/2,v+_k1[1]*dt/2,g+_k1[2]*dt/2,psi+_k1[5]*dt/2,cosS,sinS,opts,_k2);
+  deriv(h+_k2[0]*dt/2,v+_k2[1]*dt/2,g+_k2[2]*dt/2,psi+_k2[5]*dt/2,cosS,sinS,opts,_k3);
+  deriv(h+_k3[0]*dt,v+_k3[1]*dt,g+_k3[2]*dt,psi+_k3[5]*dt,cosS,sinS,opts,_k4);
+  for(var i=0;i<6;i++) st[i]+=dt*(_k1[i]+2*_k2[i]+2*_k3[i]+_k4[i])/6;
+  return {aD:_k1[6],q:_k1[7],rho:_k1[8],cosS:cosS,sinS:sinS};
+}
+/* 預測器前向模擬（粗步長、提早終止 + 殘餘航程估計） */
+function predictRange(st0,t0,opts,bias){
+  var st=st0.slice(), t=t0, peakG=0, exit=false;
+  while(t<6000&&st[0]>0&&st[1]>60){
+    if(st[1]<600||st[0]<12000) break;
+    var r=stepRK4(st,t,2.5,opts,bias); t+=2.5;
+    if(r.aD/G0>peakG)peakG=r.aD/G0;
+    if(st[0]>600000){exit=true;break;}
+  }
+  var rem=0;
+  if(!exit&&st[0]>0&&st[1]>60){
+    rem=Math.min(300000,Math.abs(st[1]*Math.cos(st[2]))*Math.max(0,st[0])/Math.max(30,Math.abs(st[1]*Math.sin(st[2]))));
+  }
+  return {range:st[3]+rem,cross:st[4],peakG:peakG,exit:exit};
+}
+
+/* 主模擬 */
+function simulateEntry(o){
+  var opts={
+    vEntry:o.v0, LD:(o.LD===undefined?0.3:o.LD), beta:o.beta||350,
+    target:o.target||2600000, guided:(o.guided!==false), predict:(o.predict!==false)
+  };
+  var st=[o.h0||ENTRY_H, o.v0, o.gammaDeg*Math.PI/180, 0, 0, 0, 1];
+  var t=0, dt=o.dt||0.5, bias=0, nextPred=0;
+  var peakG=0, peakHeat=0, skip=false, exit=false, maxH=st[0], hist=[];
+  var record=o.record!==false;
+  while(t<6000&&st[0]>0&&st[1]>60){
+    if(opts.guided&&opts.predict&&t>=nextPred&&st[0]>20000&&st[1]>1500){
+      nextPred=t+25;
+      var best=null;
+      var deltas=[-0.7,-0.35,0,0.35,0.7];
+      for(var di=0;di<deltas.length;di++){
+        var cand=clamp(bias+deltas[di],-1.6,1.6);
+        var pr=predictRange(st,t,opts,cand);
+        var cost=Math.abs(pr.range-opts.target)/1000+40*Math.max(0,pr.peakG-9)+(pr.exit?5000:0);
+        if(!best||cost<best.cost) best={cost:cost,cand:cand};
+      }
+      bias=best.cand;
+    }
+    var r=stepRK4(st,t,dt,opts,bias); t+=dt;
+    if(r.aD/G0>peakG)peakG=r.aD/G0;
+    var heat=1.7415e-8*Math.sqrt(r.rho/4.7)*Math.pow(st[1],3); // Sutton-Graves W/cm^2（示意）
+    if(heat>peakHeat)peakHeat=heat;
+    if(st[2]>0&&st[0]>70000&&t>30)skip=true;
+    if(st[0]>maxH)maxH=st[0];
+    if(st[0]>600000){exit=true;break;}
+    if(record)hist.push({t:t,h:st[0],v:st[1],gammaDeg:st[2]*180/Math.PI,s:st[3],c:st[4],
+      sigmaDeg:st[6]*Math.acos(clamp(r.cosS,-1,1))*180/Math.PI,aD:r.aD,phase:phaseOf(st[0],st[1],r.aD,t),bias:bias});
+  }
+  return {
+    rangeKm:st[3]/1000, errKm:(st[3]-opts.target)/1000, crossKm:st[4]/1000,
+    peakG:peakG, peakHeatKW:peakHeat*10, flightTime:t, skip:skip, exit:exit,
+    landed:(!exit&&st[0]<=0)||(!exit&&st[1]<=60), maxAltKm:maxH/1000,
+    finalV:st[1], bias:bias, hist:hist, targetKm:opts.target/1000
+  };
+}
+/* Monte Carlo 落點散布 */
+function monteCarlo(o,n,seed){
+  var rng=mulberry32(seed===undefined?20261214:seed);
+  function gauss(){return (rng()+rng()+rng()+rng()-2)*1.732;} // 近似常態，σ≈1
+  var runs=[];
+  for(var i=0;i<n;i++){
+    var r=simulateEntry({
+      v0:o.v0+gauss()*30, gammaDeg:o.gammaDeg+gauss()*(o.sigmaGamma===undefined?0.15:o.sigmaGamma),
+      LD:Math.max(0,o.LD*(1+gauss()*0.05)), beta:o.beta*(1+gauss()*0.03),
+      target:o.target,guided:o.guided,record:false
+    });
+    runs.push({errKm:r.errKm,crossKm:r.crossKm,rangeKm:r.rangeKm,peakG:r.peakG,skip:r.skip,exit:r.exit});
+  }
+  function stats(key){
+    var xs=runs.map(function(r){return r[key];}).sort(function(a,b){return a-b;});
+    var mean=xs.reduce(function(a,b){return a+b;},0)/xs.length;
+    var sd=Math.sqrt(xs.reduce(function(a,b){return a+(b-mean)*(b-mean);},0)/Math.max(1,xs.length-1));
+    return {mean:mean,std:sd,min:xs[0],max:xs[xs.length-1],
+      p10:xs[Math.floor(0.1*(xs.length-1))],p90:xs[Math.floor(0.9*(xs.length-1))]};
+  }
+  return {runs:runs,err:stats('errKm'),cross:stats('crossKm'),peakG:stats('peakG'),
+    skipRate:runs.filter(function(r){return r.skip;}).length/n,
+    exitRate:runs.filter(function(r){return r.exit;}).length/n};
+}
+
+/* ================= UI ================= */
+var $=function(id){return document.getElementById(id);};
+var state={v0:7800,gammaDeg:-2,LD:0.3,beta:350,target:2600000,guided:true,mcN:40,mcSigma:0.15};
+var lastResult=null,lastMC=null;
+function fmt(x,d){return isFinite(x)?Number(x).toFixed(d===undefined?1:d):'–';}
+function readInputs(){
+  state.v0=parseFloat($('in-v0').value)*1000;
+  state.gammaDeg=parseFloat($('in-gamma').value);
+  state.LD=parseFloat($('in-ld').value);
+  state.beta=parseFloat($('in-beta').value);
+  state.target=parseFloat($('in-target').value)*1000;
+  state.guided=$('in-guided').checked;
+  state.mcN=parseInt($('in-mcn').value,10);
+  state.mcSigma=parseFloat($('in-mcsig').value);
+  $('v-v0').textContent=fmt(state.v0/1000,1)+' km/s';
+  $('v-gamma').textContent=fmt(state.gammaDeg,1)+'°';
+  $('v-ld').textContent=fmt(state.LD,2);
+  $('v-beta').textContent=state.beta+' kg/m²';
+  $('v-target').textContent=(state.target/1000)+' km';
+  $('v-mcn').textContent=state.mcN+' 次';
+  $('v-mcsig').textContent=fmt(state.mcSigma,2)+'°';
+}
+function ctx2d(id){var cv=$(id);if(!cv||!cv.getContext)return null;try{return cv.getContext('2d');}catch(e){return null;}}
+function drawTraj(res){
+  var ctx=ctx2d('cv');if(!ctx)return;
+  var cv=$('cv'),W=cv.width,H=cv.height;ctx.clearRect(0,0,W,H);
+  var hist=res.hist;if(!hist.length)return;
+  var maxS=Math.max(res.targetKm*1.15,res.rangeKm*1.1)*1000, maxH=140000;
+  hist.forEach(function(p){if(p.h>maxH)maxH=p.h*1.05;});
+  var X=function(s){return 55+(W-80)*s/maxS;}, Y=function(h){return H-38-(H-70)*h/maxH;};
+  ctx.strokeStyle='#3a2c5e';ctx.fillStyle='#b7a8d8';ctx.font='12px sans-serif';
+  [0,40000,80000,120000].forEach(function(h){if(h>maxH)return;
+    ctx.beginPath();ctx.moveTo(55,Y(h));ctx.lineTo(W-25,Y(h));ctx.stroke();
+    ctx.fillText((h/1000)+' km',8,Y(h)+4);});
+  // 大氣層示意
+  ctx.fillStyle='rgba(95,208,255,.07)';ctx.fillRect(55,Y(100000),W-80,Y(0)-Y(100000));
+  ctx.fillStyle='#b7a8d8';ctx.fillText('大氣層（示意）',W-130,Y(95000));
+  // 軌跡
+  ctx.strokeStyle='#ffb35c';ctx.lineWidth=2.5;ctx.beginPath();
+  hist.forEach(function(p,i){var x=X(p.s),y=Y(Math.max(0,p.h));if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);});
+  ctx.stroke();
+  // 目標與落點
+  ctx.strokeStyle='#57e6a3';ctx.setLineDash([5,4]);
+  ctx.beginPath();ctx.moveTo(X(state.target),Y(0));ctx.lineTo(X(state.target),Y(maxH*0.55));ctx.stroke();ctx.setLineDash([]);
+  ctx.fillStyle='#57e6a3';ctx.fillText('目標 '+(state.target/1000)+' km',X(state.target)-30,Y(maxH*0.55)-8);
+  ctx.fillStyle='#ff7a7a';ctx.beginPath();ctx.arc(X(res.rangeKm*1000),Y(0),6,0,2*Math.PI);ctx.fill();
+  ctx.fillText('落點',X(res.rangeKm*1000)-12,Y(0)-12);
+  ctx.fillStyle='#b7a8d8';ctx.fillText('航程 →',W-70,H-12);ctx.fillText('高度',8,18);
+}
+function drawHistory(res){
+  var ctx=ctx2d('cv2');if(!ctx)return;
+  var cv=$('cv2'),W=cv.width,H=cv.height;ctx.clearRect(0,0,W,H);
+  var hist=res.hist;if(!hist.length)return;
+  var maxT=hist[hist.length-1].t, maxG=Math.max(4,res.peakG*1.15);
+  var X=function(t){return 45+(W-70)*t/maxT;};
+  ctx.strokeStyle='#3a2c5e';ctx.beginPath();ctx.moveTo(45,H/2);ctx.lineTo(W-25,H/2);ctx.stroke();
+  ctx.fillStyle='#b7a8d8';ctx.font='12px sans-serif';
+  ctx.fillText('+180°',4,20);ctx.fillText('σ 0°',14,H/2+4);ctx.fillText('−180°',4,H-10);
+  ctx.fillText('時間 '+Math.round(maxT)+' s →',W-110,H-10);
+  ctx.strokeStyle='#ffb35c';ctx.lineWidth=2;ctx.beginPath();
+  hist.forEach(function(p,i){var x=X(p.t),y=H/2-(H/2-16)*p.sigmaDeg/180;if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);});
+  ctx.stroke();
+  ctx.strokeStyle='#5fd0ff';ctx.beginPath();
+  hist.forEach(function(p,i){var x=X(p.t),y=H-24-(H-50)*(p.aD/G0)/maxG;if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);});
+  ctx.stroke();
+  ctx.fillStyle='#5fd0ff';ctx.fillText('減速度峰值 '+fmt(res.peakG,1)+' g',W-170,20);
+}
+function drawMC(mc){
+  var ctx=ctx2d('cv3');if(!ctx||!mc)return;
+  var cv=$('cv3'),W=cv.width,H=cv.height;ctx.clearRect(0,0,W,H);
+  var maxAbs=50;
+  mc.runs.forEach(function(r){maxAbs=Math.max(maxAbs,Math.abs(r.errKm),Math.abs(r.crossKm));});
+  maxAbs*=1.2;
+  var cx=W/2,cy=H/2,scale=Math.min(W,H)/2/maxAbs;
+  ctx.strokeStyle='#3a2c5e';
+  ctx.beginPath();ctx.moveTo(0,cy);ctx.lineTo(W,cy);ctx.moveTo(cx,0);ctx.lineTo(cx,H);ctx.stroke();
+  ctx.strokeStyle='rgba(87,230,163,.5)';ctx.beginPath();ctx.arc(cx,cy,100*scale,0,2*Math.PI);ctx.stroke();
+  ctx.fillStyle='#b7a8d8';ctx.font='12px sans-serif';
+  ctx.fillText('沿軌誤差 km →',W-120,cy-8);ctx.fillText('側向 km ↑',cx+8,18);
+  ctx.fillText('綠圈 = 100 km',cx+100*scale*0.72,cy-100*scale*0.72);
+  mc.runs.forEach(function(r){
+    ctx.fillStyle=r.exit?'#ff7a7a':(r.skip?'#5fd0ff':'#ffb35c');
+    ctx.beginPath();ctx.arc(cx+r.errKm*scale,cy-r.crossKm*scale,4,0,2*Math.PI);ctx.fill();
+  });
+  ctx.fillStyle='#57e6a3';ctx.beginPath();ctx.arc(cx,cy,5,0,2*Math.PI);ctx.fill();
+  ctx.fillText('目標',cx+9,cy+14);
+}
+function render(){
+  readInputs();
+  var res=simulateEntry({v0:state.v0,gammaDeg:state.gammaDeg,LD:state.LD,beta:state.beta,target:state.target,guided:state.guided});
+  lastResult=res;
+  drawTraj(res);drawHistory(res);
+  $('st-range').textContent=fmt(res.rangeKm,0);
+  $('st-err').textContent=(res.errKm>=0?'+':'')+fmt(res.errKm,0);
+  $('st-cross').textContent=fmt(res.crossKm,1);
+  $('st-g').textContent=fmt(res.peakG,2);
+  $('st-heat').textContent=fmt(res.peakHeatKW,0);
+  $('st-time').textContent=fmt(res.flightTime,0);
+  var pill=$('skip-pill');
+  if(res.exit){pill.textContent='跳出大氣層（未捕獲）';pill.className='pill bad';}
+  else if(res.skip){pill.textContent='跳躍再入 skip（最高 '+fmt(res.maxAltKm,0)+' km）';pill.className='pill ok';}
+  else{pill.textContent='直接再入（direct entry）';pill.className='pill ok';}
+}
+function runMC(){
+  readInputs();
+  $('mc-stats').textContent='計算中…';
+  var mc=monteCarlo({v0:state.v0,gammaDeg:state.gammaDeg,LD:state.LD,beta:state.beta,target:state.target,guided:state.guided,sigmaGamma:state.mcSigma},state.mcN);
+  lastMC=mc;drawMC(mc);
+  $('mc-stats').innerHTML=
+    '沿軌誤差：平均 <b>'+fmt(mc.err.mean,0)+' km</b>，σ = '+fmt(mc.err.std,0)+' km，P10–P90 = '+fmt(mc.err.p10,0)+' … '+fmt(mc.err.p90,0)+' km；'+
+    '側向：σ = '+fmt(mc.cross.std,1)+' km；峰值 g 平均 '+fmt(mc.peakG.mean,2)+'（最大 '+fmt(mc.peakG.max,2)+'）；'+
+    'skip 比例 '+fmt(mc.skipRate*100,0)+'%，跳出比例 '+fmt(mc.exitRate*100,0)+'%（n='+state.mcN+'，橘=直接、藍=skip、紅=跳出）。';
+  return mc;
+}
+function setInputs(p){
+  if(p.v0!==undefined)$('in-v0').value=p.v0/1000;
+  if(p.gammaDeg!==undefined)$('in-gamma').value=p.gammaDeg;
+  if(p.LD!==undefined)$('in-ld').value=p.LD;
+  if(p.beta!==undefined)$('in-beta').value=p.beta;
+  if(p.target!==undefined)$('in-target').value=p.target/1000;
+  if(p.guided!==undefined)$('in-guided').checked=p.guided;
+  render();
+}
+var PRESETS={
+  leo:{v0:7800,gammaDeg:-2,LD:0.3,beta:350,target:2600000,guided:true},
+  lunar:{v0:11000,gammaDeg:-6.5,LD:0.37,beta:350,target:2500000,guided:true},
+  skip:{v0:10500,gammaDeg:-6.2,LD:0.45,beta:350,target:4000000,guided:true},
+  steep:{v0:7800,gammaDeg:-4,LD:0.3,beta:350,target:1500000,guided:true}
+};
+['in-v0','in-gamma','in-ld','in-beta','in-target','in-guided','in-mcn','in-mcsig'].forEach(function(id){
+  $(id).addEventListener('input',render);$(id).addEventListener('change',render);
+});
+Array.prototype.forEach.call(document.querySelectorAll('#presets button'),function(b){
+  b.addEventListener('click',function(){setInputs(PRESETS[b.getAttribute('data-preset')]);});
+});
+$('btn-mc').addEventListener('click',runMC);
+render();
+
+window.__app={
+  RE:RE,MU:MU,ENTRY_H:ENTRY_H,mulberry32:mulberry32,clamp:clamp,
+  phaseOf:phaseOf,referenceDrag:referenceDrag,bankCosCmd:bankCosCmd,
+  simulateEntry:simulateEntry,monteCarlo:monteCarlo,predictRange:predictRange,
+  PRESETS:PRESETS,getState:function(){return state;},
+  getResult:function(){return lastResult;},getMC:function(){return lastMC;},
+  setInputs:setInputs,render:render,runMC:runMC
+};
+</script>
+</body>
+</html>
