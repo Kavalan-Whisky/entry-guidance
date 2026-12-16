@@ -113,7 +113,9 @@ v̇ = −D/m − g·sinγ,          D/m = q/β,  q = ½ρv²,  ρ = ρ₀·exp(�
 </main>
 <footer>
 <p><strong>免責聲明：</strong>本網站為非營利教育用途之教學模型（示意／教學模型）。大氣、氣動力與導引律皆大幅簡化，峰值 g、熱流與落點精度僅供概念理解，不可作為真實再入載具設計、任務規劃或安全評估依據。</p>
+<p>Copyright © 2026 WhiskyBoss. All Rights Reserved. 未經授權禁止複製、修改或再發布；授權洽詢請至 GitHub repo 開 issue。</p>
 </footer>
+<!-- WHISKYBOSS-ENTRY-GUIDANCE-1336200B6982354B -->
 
 <script>
 'use strict';
@@ -189,7 +191,8 @@ function predictRange(st0,t0,opts,bias){
   }
   var rem=0;
   if(!exit&&st[0]>0&&st[1]>60){
-    rem=Math.min(300000,Math.abs(st[1]*Math.cos(st[2]))*Math.max(0,st[0])/Math.max(30,Math.abs(st[1]*Math.sin(st[2]))));
+    // 直線外推會高估殘餘航程（阻力持續減速），以 0.4 校正係數修正系統性打短
+    rem=0.4*Math.min(300000,Math.abs(st[1]*Math.cos(st[2]))*Math.max(0,st[0])/Math.max(30,Math.abs(st[1]*Math.sin(st[2]))));
   }
   return {range:st[3]+rem,cross:st[4],peakG:peakG,exit:exit};
 }
@@ -202,7 +205,7 @@ function simulateEntry(o){
   };
   var st=[o.h0||ENTRY_H, o.v0, o.gammaDeg*Math.PI/180, 0, 0, 0, 1];
   var t=0, dt=o.dt||0.5, bias=0, nextPred=0;
-  var peakG=0, peakHeat=0, skip=false, exit=false, maxH=st[0], hist=[];
+  var peakG=0, peakHeat=0, skip=false, exit=false, maxH=st[0], minH=st[0], reboundH=0, hist=[];
   var record=o.record!==false;
   while(t<6000&&st[0]>0&&st[1]>60){
     if(opts.guided&&opts.predict&&t>=nextPred&&st[0]>20000&&st[1]>1500){
@@ -223,6 +226,8 @@ function simulateEntry(o){
     if(heat>peakHeat)peakHeat=heat;
     if(st[2]>0&&st[0]>70000&&t>30)skip=true;
     if(st[0]>maxH)maxH=st[0];
+    if(st[0]<minH)minH=st[0];
+    if(skip&&st[0]>reboundH)reboundH=st[0]; // 跳躍反彈最高點（非起始高度）
     if(st[0]>600000){exit=true;break;}
     if(record)hist.push({t:t,h:st[0],v:st[1],gammaDeg:st[2]*180/Math.PI,s:st[3],c:st[4],
       sigmaDeg:st[6]*Math.acos(clamp(r.cosS,-1,1))*180/Math.PI,aD:r.aD,phase:phaseOf(st[0],st[1],r.aD,t),bias:bias});
@@ -230,7 +235,7 @@ function simulateEntry(o){
   return {
     rangeKm:st[3]/1000, errKm:(st[3]-opts.target)/1000, crossKm:st[4]/1000,
     peakG:peakG, peakHeatKW:peakHeat*10, flightTime:t, skip:skip, exit:exit,
-    landed:(!exit&&st[0]<=0)||(!exit&&st[1]<=60), maxAltKm:maxH/1000,
+    landed:(!exit&&st[0]<=0)||(!exit&&st[1]<=60), maxAltKm:maxH/1000, reboundAltKm:reboundH/1000,
     finalV:st[1], bias:bias, hist:hist, targetKm:opts.target/1000
   };
 }
@@ -359,7 +364,7 @@ function render(){
   $('st-time').textContent=fmt(res.flightTime,0);
   var pill=$('skip-pill');
   if(res.exit){pill.textContent='跳出大氣層（未捕獲）';pill.className='pill bad';}
-  else if(res.skip){pill.textContent='跳躍再入 skip（最高 '+fmt(res.maxAltKm,0)+' km）';pill.className='pill ok';}
+  else if(res.skip){pill.textContent='跳躍再入 skip（反彈最高 '+fmt(res.reboundAltKm,0)+' km）';pill.className='pill ok';}
   else{pill.textContent='直接再入（direct entry）';pill.className='pill ok';}
 }
 function runMC(){
